@@ -109,6 +109,15 @@ backup:
 
 See [`examples/repolica.yaml`](examples/repolica.yaml) for the evolving configuration example.
 
+To validate a configuration from source:
+
+```bash
+go run ./cmd/repolica check --config examples/repolica.yaml
+```
+
+Configuration and runtime credential handling are described in
+[`docs/configuration.md`](docs/configuration.md).
+
 ## Architecture
 
 The core is intentionally provider-neutral.
