@@ -70,6 +70,25 @@ targets:
 	}
 }
 
+func TestParseSupportsOrganizationSource(t *testing.T) {
+	organizationYAML := strings.Replace(validYAML, "  owner: hamakyo\n", "  organization: repolica\n", 1)
+	cfg, err := Parse([]byte(organizationYAML))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if cfg.Source.Owner != "" || cfg.Source.Organization != "repolica" {
+		t.Fatalf("source = %#v, want organization source", cfg.Source)
+	}
+}
+
+func TestParseRejectsOwnerAndOrganizationTogether(t *testing.T) {
+	bothScopes := strings.Replace(validYAML, "  token_env: REPOLICA_GITHUB_TOKEN\n", "  organization: repolica\n  token_env: REPOLICA_GITHUB_TOKEN\n", 1)
+	_, err := Parse([]byte(bothScopes))
+	if err == nil || !strings.Contains(err.Error(), "cannot both be configured") {
+		t.Fatalf("Parse() error = %v, want mutually-exclusive source scope error", err)
+	}
+}
+
 func TestParseReportsActionableValidationErrors(t *testing.T) {
 	cases := []struct {
 		name string

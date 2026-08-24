@@ -8,16 +8,16 @@ Goal: provide a trustworthy, self-hosted one-way replication loop for individual
 
 ### Configuration
 
-- [ ] Parse and validate `repolica.yaml`.
-- [ ] Read credentials from environment variables / secret mounts.
-- [ ] Support repository include/exclude filters.
+- [x] Parse and validate `repolica.yaml`.
+- [x] Read credentials from environment variables / secret mounts.
+- [x] Support repository include/exclude filters.
 
 ### GitHub source adapter
 
-- [ ] Authenticate to GitHub.
-- [ ] Discover repositories for a user or organization.
-- [ ] Read clone URLs and repository visibility.
-- [ ] Handle pagination and private repositories.
+- [x] Authenticate to GitHub.
+- [x] Discover repositories for a user or organization.
+- [x] Read clone URLs and repository visibility.
+- [x] Handle pagination and private repositories.
 
 ### GitLab target adapter
 

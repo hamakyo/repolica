@@ -38,11 +38,13 @@ type Config struct {
 	Backup       BackupConfig     `yaml:"backup"`
 }
 
-// SourceConfig identifies the authoritative repository provider.
+// SourceConfig identifies the authoritative repository provider. Exactly one
+// of Owner or Organization must be configured for GitHub discovery.
 type SourceConfig struct {
-	Provider string `yaml:"provider"`
-	Owner    string `yaml:"owner"`
-	TokenEnv string `yaml:"token_env"`
+	Provider     string `yaml:"provider"`
+	Owner        string `yaml:"owner"`
+	Organization string `yaml:"organization"`
+	TokenEnv     string `yaml:"token_env"`
 }
 
 // TargetConfig identifies a destination provider and namespace.
@@ -149,8 +151,13 @@ func (c Config) Validate() error {
 	if err := validateProvider("source.provider", c.Source.Provider, ProviderGitHub); err != nil {
 		errors = append(errors, err)
 	}
-	if strings.TrimSpace(c.Source.Owner) == "" {
-		errors = append(errors, fmt.Errorf("source.owner is required"))
+	owner := strings.TrimSpace(c.Source.Owner)
+	organization := strings.TrimSpace(c.Source.Organization)
+	if owner == "" && organization == "" {
+		errors = append(errors, fmt.Errorf("source.owner is required unless source.organization is configured"))
+	}
+	if owner != "" && organization != "" {
+		errors = append(errors, fmt.Errorf("source.owner and source.organization cannot both be configured"))
 	}
 	if err := validateTokenEnv("source.token_env", c.Source.TokenEnv); err != nil {
 		errors = append(errors, err)
@@ -224,7 +231,13 @@ func (c Config) Interval() time.Duration {
 // SourceToken resolves the source token at execution time. The token is not
 // stored in Config and is never included in errors from this method.
 func (c Config) SourceToken() (string, error) {
-	return resolveToken(c.Source.TokenEnv)
+	return c.Source.Token()
+}
+
+// Token resolves the source token at execution time. The token is not stored
+// in SourceConfig and is never included in errors from this method.
+func (s SourceConfig) Token() (string, error) {
+	return resolveToken(s.TokenEnv)
 }
 
 // Token resolves a target token at execution time. The token is not stored in
@@ -236,6 +249,7 @@ func (t TargetConfig) Token() (string, error) {
 func (c *Config) normalize() {
 	c.Source.Provider = normalizeProvider(c.Source.Provider)
 	c.Source.Owner = strings.TrimSpace(c.Source.Owner)
+	c.Source.Organization = strings.TrimSpace(c.Source.Organization)
 	c.Source.TokenEnv = strings.TrimSpace(c.Source.TokenEnv)
 	for index := range c.Targets {
 		c.Targets[index].Name = strings.TrimSpace(c.Targets[index].Name)

@@ -73,7 +73,11 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	}
 
 	fmt.Fprintf(stdout, "configuration OK\n")
-	fmt.Fprintf(stdout, "source: %s/%s\n", cfg.Source.Provider, cfg.Source.Owner)
+	scope := cfg.Source.Owner
+	if cfg.Source.Organization != "" {
+		scope = "organization:" + cfg.Source.Organization
+	}
+	fmt.Fprintf(stdout, "source: %s/%s\n", cfg.Source.Provider, scope)
 	fmt.Fprintf(stdout, "targets: %d\n", len(cfg.Targets))
 	fmt.Fprintf(stdout, "sync interval: %s\n", cfg.Sync.Interval)
 	return exitOK
