@@ -11,6 +11,7 @@ import (
 func TestRunOncePreventsOverlappingJobs(t *testing.T) {
 	var active int32
 	var maxActive int32
+	var calls int32
 	started := make(chan struct{})
 	release := make(chan struct{})
 	job := func(context.Context) error {
@@ -21,9 +22,8 @@ func TestRunOncePreventsOverlappingJobs(t *testing.T) {
 				break
 			}
 		}
-		select {
-		case started <- struct{}{}:
-		default:
+		if atomic.AddInt32(&calls, 1) == 1 {
+			started <- struct{}{}
 		}
 		<-release
 		atomic.AddInt32(&active, -1)
