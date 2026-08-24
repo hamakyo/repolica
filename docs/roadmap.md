@@ -21,10 +21,10 @@ Goal: provide a trustworthy, self-hosted one-way replication loop for individual
 
 ### GitLab target adapter
 
-- [ ] Authenticate to GitLab Self-Managed.
-- [ ] Detect an existing target project.
-- [ ] Create a missing target project.
-- [ ] Map namespace and visibility safely.
+- [x] Authenticate to GitLab Self-Managed.
+- [x] Detect an existing target project.
+- [x] Create a missing target project.
+- [x] Map namespace and visibility safely.
 
 ### Replication engine
 
