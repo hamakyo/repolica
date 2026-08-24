@@ -449,6 +449,9 @@ func validatedRemoteURL(raw, label string) (string, error) {
 		if _, hasPassword := parsed.User.Password(); hasPassword {
 			return "", fmt.Errorf("%s remote URL must not contain embedded credentials", label)
 		}
+		if strings.ToLower(parsed.Scheme) != "ssh" {
+			return "", fmt.Errorf("%s remote URL must not contain embedded credentials", label)
+		}
 	}
 	if parsed.RawQuery != "" || parsed.Fragment != "" {
 		return "", fmt.Errorf("%s remote URL must not contain a query or fragment", label)

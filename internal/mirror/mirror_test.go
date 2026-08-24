@@ -153,30 +153,37 @@ func TestSyncIsolatesFailuresAndBoundsConcurrency(t *testing.T) {
 }
 
 func TestSyncRejectsEmbeddedCredentialsBeforeRunningGit(t *testing.T) {
-	runner := &recordingRunner{}
-	engine, err := NewEngine(EngineConfig{
-		CacheDir:    t.TempDir(),
-		Concurrency: 1,
-		Prune:       true,
-		Runner:      runner,
-	})
-	if err != nil {
-		t.Fatalf("NewEngine() error = %v", err)
-	}
+	for name, sourceURL := range map[string]string{
+		"password":      "https://user:source-secret@example.com/repo.git",
+		"username-only": "https://source-secret@example.com/repo.git",
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner := &recordingRunner{}
+			engine, err := NewEngine(EngineConfig{
+				CacheDir:    t.TempDir(),
+				Concurrency: 1,
+				Prune:       true,
+				Runner:      runner,
+			})
+			if err != nil {
+				t.Fatalf("NewEngine() error = %v", err)
+			}
 
-	request := localSyncRequest("https://user:source-secret@example.com/repo.git", "target", "repo-1", "octocat/repo")
-	report, err := engine.Sync(context.Background(), []SyncRequest{request})
-	if err == nil {
-		t.Fatal("Sync() error = nil, want embedded credential error")
-	}
-	if strings.Contains(err.Error(), "source-secret") {
-		t.Fatalf("Sync() error leaked embedded credential: %v", err)
-	}
-	if len(runner.calls) != 0 {
-		t.Fatalf("Git command count = %d, want 0 for invalid request", len(runner.calls))
-	}
-	if len(report.Failed()) != 1 || report.Results[0].Phase != "validate" {
-		t.Fatalf("Sync() report = %#v, want validation failure", report)
+			request := localSyncRequest(sourceURL, "target", "repo-1", "octocat/repo")
+			report, err := engine.Sync(context.Background(), []SyncRequest{request})
+			if err == nil {
+				t.Fatal("Sync() error = nil, want embedded credential error")
+			}
+			if strings.Contains(err.Error(), "source-secret") {
+				t.Fatalf("Sync() error leaked embedded credential: %v", err)
+			}
+			if len(runner.calls) != 0 {
+				t.Fatalf("Git command count = %d, want 0 for invalid request", len(runner.calls))
+			}
+			if len(report.Failed()) != 1 || report.Results[0].Phase != "validate" {
+				t.Fatalf("Sync() report = %#v, want validation failure", report)
+			}
+		})
 	}
 }
 
