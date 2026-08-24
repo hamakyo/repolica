@@ -3,8 +3,8 @@
 Repolica reads a YAML file with `repolica check --config path/to/repolica.yaml`.
 The repository contains a complete example at [`examples/repolica.yaml`](../examples/repolica.yaml).
 
-The v0.1 configuration has one GitHub source and one or more GitLab
-Self-Managed targets:
+The v0.1 configuration has one GitHub source (a user account or an
+organization) and one or more GitLab Self-Managed targets:
 
 ```yaml
 source:
@@ -24,6 +24,15 @@ sync:
   concurrency: 2
   prune: true
   verify: true
+```
+
+For an organization source, replace `owner` with `organization`:
+
+```yaml
+source:
+  provider: github
+  organization: my-organization
+  token_env: REPOLICA_GITHUB_TOKEN
 ```
 
 `token_env` is the name of an environment variable, not the token itself.
