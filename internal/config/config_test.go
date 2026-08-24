@@ -68,6 +68,19 @@ targets:
 	if cfg.Sync.Concurrency != 1 {
 		t.Fatalf("default concurrency = %d, want 1", cfg.Sync.Concurrency)
 	}
+	if cfg.Sync.CacheDir != "data/mirrors" {
+		t.Fatalf("default cache directory = %q, want data/mirrors", cfg.Sync.CacheDir)
+	}
+}
+
+func TestParsePreservesConfiguredCacheDirectory(t *testing.T) {
+	cfg, err := Parse([]byte(strings.Replace(validYAML, "  verify: true\n", "  verify: true\n  cache_dir: /var/lib/repolica/data/mirrors\n", 1)))
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if cfg.Sync.CacheDir != "/var/lib/repolica/data/mirrors" {
+		t.Fatalf("cache directory = %q, want configured path", cfg.Sync.CacheDir)
+	}
 }
 
 func TestParseSupportsOrganizationSource(t *testing.T) {

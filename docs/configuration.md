@@ -24,6 +24,7 @@ sync:
   concurrency: 2
   prune: true
   verify: true
+  cache_dir: data/mirrors
 ```
 
 For an organization source, replace `owner` with `organization`:
@@ -49,11 +50,20 @@ variables to be present. Token values are resolved only by an adapter when it
 needs to make an authenticated request, and are not included in configuration
 output or validation errors.
 
-The default synchronization interval is `10m` and the default concurrency is
-`1` when those optional values are omitted. `check` validates configuration,
-and `status` discovers source repositories, reads the exact target project
-without creating it, compares branch and tag refs, and reports each target as
-`healthy`, `behind`, `diverged`, or `error`.
+The default synchronization interval is `10m`, the default concurrency is `1`,
+and the default mirror cache is `data/mirrors` relative to the process working
+directory when those optional values are omitted. `check` validates
+configuration, `sync` mirrors repositories once or continuously, and `status`
+discovers source repositories, reads the exact target project without creating
+it, compares branch and tag refs, and reports each target as `healthy`,
+`behind`, `diverged`, or `error`.
+
+`sync.cache_dir` must point to persistent writable storage. The service creates
+the directory with restrictive permissions and stores only credential-free
+bare mirror state there. A restart can therefore reuse the cache safely. In a
+container deployment, mount persistent storage at the directory selected by
+this field; the Compose example uses `/var/lib/repolica/data/mirrors` through
+the default `data/mirrors` path and the image working directory.
 
 Use human-readable output for terminal use:
 
@@ -65,3 +75,37 @@ Use `--json` for integrations. A status run exits with code `0` only when all
 repository/target pairs are healthy; `behind`, `diverged`, and `error` results
 return a non-zero exit code. A missing target project is reported as
 `behind`; status never creates a project as a side effect.
+
+Run one synchronization and exit for a manual invocation or a scheduler:
+
+```bash
+repolica sync --once --config repolica.yaml
+```
+
+Run continuously for the configured interval (the default container command):
+
+```bash
+repolica sync --config repolica.yaml
+```
+
+The daemon runs once immediately, then waits for each interval. It handles
+SIGINT and SIGTERM by cancelling the active Git operation and exiting cleanly;
+scheduled runs are serialized so a slow run cannot overlap a later run.
+
+## Container deployment
+
+The repository includes [`examples/docker-compose.yml`](../examples/docker-compose.yml)
+and a minimal [`Dockerfile`](../Dockerfile). Set the two token environment
+variables, review `examples/repolica.yaml`, and start the single-node service:
+
+```bash
+export REPOLICA_GITHUB_TOKEN='...'
+export REPOLICA_GITLAB_TOKEN='...'
+docker compose -f examples/docker-compose.yml up -d --build
+```
+
+The image runs as an unprivileged user, drops Linux capabilities, has no
+published ports or application listener, and uses a read-only root filesystem.
+Only the configuration bind mount and the named `repolica-data` volume are
+writable. Credentials are supplied at runtime through the environment and are
+never copied into the image or configuration file.

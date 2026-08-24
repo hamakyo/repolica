@@ -98,6 +98,7 @@ targets:
 
 sync:
   interval: 10m
+  cache_dir: data/mirrors
 
 repositories:
   visibility:
@@ -115,6 +116,19 @@ To validate a configuration from source:
 ```bash
 go run ./cmd/repolica check --config examples/repolica.yaml
 ```
+
+Run one synchronization and exit, or keep Repolica running at the configured
+interval:
+
+```bash
+go run ./cmd/repolica sync --once --config examples/repolica.yaml
+go run ./cmd/repolica sync --config examples/repolica.yaml
+```
+
+For a persistent single-node deployment, see the
+[`examples/docker-compose.yml`](examples/docker-compose.yml) example. It uses
+runtime environment variables for credentials and a mounted volume for the
+credential-free mirror cache.
 
 Configuration and runtime credential handling are described in
 [`docs/configuration.md`](docs/configuration.md).

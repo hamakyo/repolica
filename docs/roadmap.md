@@ -43,7 +43,7 @@ Goal: provide a trustworthy, self-hosted one-way replication loop for individual
 
 ### CLI
 
-- [ ] `repolica sync`
+- [x] `repolica sync`
 - [x] `repolica status`
 - [x] `repolica check`
 - [x] Human-readable output.
@@ -55,17 +55,17 @@ Goal: provide a trustworthy, self-hosted one-way replication loop for individual
 - [ ] Linux binary release.
 - [ ] macOS binary release.
 - [ ] Windows binary release where practical.
-- [ ] Container image.
-- [ ] Docker Compose example.
+- [x] Container image.
+- [x] Docker Compose example.
 
 ## v0.2 — Operational hardening
 
 Goal: make Repolica boring to operate continuously.
 
-- [ ] Built-in scheduler / daemon mode.
+- [x] Built-in scheduler / daemon mode.
 - [ ] Structured logs.
 - [ ] Retry policy with bounded exponential backoff.
-- [ ] Sync locks to prevent overlapping runs.
+- [x] Sync locks to prevent overlapping runs.
 - [ ] Health endpoint.
 - [ ] Prometheus/OpenTelemetry metrics.
 - [ ] Dry-run planning.

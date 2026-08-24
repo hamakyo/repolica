@@ -98,6 +98,45 @@ func TestRunStatusHelpIncludesJSONOption(t *testing.T) {
 	}
 }
 
+func TestRunSyncHelpIncludesOnceOption(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	if got := run([]string{"sync", "--help"}, &stdout, &stderr); got != exitOK {
+		t.Fatalf("run() exit code = %d, want %d", got, exitOK)
+	}
+	if !strings.Contains(stderr.String(), "--once") {
+		t.Fatalf("sync help = %q, want once option", stderr.String())
+	}
+}
+
+func TestRunSyncOnceFailsBeforeNetworkWhenSourceCredentialIsMissing(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "")
+	path := writeConfig(t, `
+source:
+  provider: github
+  owner: hamakyo
+  token_env: GITHUB_TOKEN
+targets:
+  - name: standby
+    provider: gitlab
+    url: https://gitlab.example.com
+    namespace: hamakyo
+    token_env: GITLAB_TOKEN
+sync:
+  interval: 15m
+  cache_dir: data/mirrors
+`)
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	if got := run([]string{"sync", "--once", "--config", path}, &stdout, &stderr); got != exitFailure {
+		t.Fatalf("run() exit code = %d, want %d", got, exitFailure)
+	}
+	if !strings.Contains(stderr.String(), "GITHUB_TOKEN") {
+		t.Fatalf("stderr = %q, want missing source credential", stderr.String())
+	}
+}
+
 func TestRunStatusFailsBeforeNetworkWhenSourceCredentialIsMissing(t *testing.T) {
 	t.Setenv("GITHUB_TOKEN", "")
 	path := writeConfig(t, `

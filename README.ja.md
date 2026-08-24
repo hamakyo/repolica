@@ -98,6 +98,7 @@ targets:
 
 sync:
   interval: 10m
+  cache_dir: data/mirrors
 
 repositories:
   visibility:
@@ -115,6 +116,17 @@ backup:
 ```bash
 go run ./cmd/repolica check --config examples/repolica.yaml
 ```
+
+1回だけ同期する場合、または設定した間隔で常駐実行する場合は次を使います。
+
+```bash
+go run ./cmd/repolica sync --once --config examples/repolica.yaml
+go run ./cmd/repolica sync --config examples/repolica.yaml
+```
+
+永続的なシングルノード構成については
+[`examples/docker-compose.yml`](examples/docker-compose.yml) を参照してください。
+認証情報は実行時の環境変数から渡し、認証情報を含まないmirror cacheはvolumeへ保存します。
 
 設定と実行時の認証情報の扱いは、[`docs/configuration.md`](docs/configuration.md) にまとめています。
 
