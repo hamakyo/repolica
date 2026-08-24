@@ -100,6 +100,17 @@ func (e *ProjectConflictError) Error() string {
 	return fmt.Sprintf("gitlab project %q could not be provisioned safely: %s", e.Project, e.Message)
 }
 
+// ProjectNotFoundError indicates that an exact target project does not exist.
+// It is distinct from other API failures so callers can report a missing
+// target without falling back to project creation.
+type ProjectNotFoundError struct {
+	Project string
+}
+
+func (e *ProjectNotFoundError) Error() string {
+	return fmt.Sprintf("gitlab project %q was not found", e.Project)
+}
+
 // ProjectIdentityError indicates that an existing or newly-created project
 // does not match the requested namespace, path, or visibility.
 type ProjectIdentityError struct {
@@ -221,32 +232,34 @@ func NewTargetWithClient(target config.TargetConfig, client *Client) (*Target, e
 	}, nil
 }
 
+// LookupRepository resolves the configured namespace and reads one exact
+// existing project. It never creates or mutates a target project.
+func (t *Target) LookupRepository(ctx context.Context, source provider.Repository) (provider.TargetRepository, error) {
+	namespace, fullPath, visibility, err := t.resolveRepository(ctx, source)
+	if err != nil {
+		return provider.TargetRepository{}, err
+	}
+
+	project, err := t.lookupProject(ctx, fullPath)
+	if err != nil {
+		return provider.TargetRepository{}, err
+	}
+	if err := validateProjectIdentity(project, namespace, fullPath, source.Name, visibility); err != nil {
+		return provider.TargetRepository{}, err
+	}
+	return mapTargetProject(project, namespace, fullPath, visibility)
+}
+
 // EnsureRepository resolves the configured namespace, reuses an exact
 // existing project, or creates a missing project. It never deletes or mutates
 // an existing project automatically.
 func (t *Target) EnsureRepository(ctx context.Context, source provider.Repository) (provider.TargetRepository, error) {
-	visibility, err := targetVisibility(source.Visibility)
-	if err != nil {
-		return provider.TargetRepository{}, &RepositoryIdentityError{
-			Repository: source.FullName,
-			Message:    err.Error(),
-		}
-	}
-	if err := validateRepositoryName(source.Name); err != nil {
-		return provider.TargetRepository{}, &RepositoryIdentityError{
-			Repository: source.FullName,
-			Message:    err.Error(),
-		}
-	}
-
-	namespace, err := t.client.findNamespace(ctx, t.namespace)
+	namespace, fullPath, visibility, err := t.resolveRepository(ctx, source)
 	if err != nil {
 		return provider.TargetRepository{}, err
 	}
-	namespacePath := namespaceFullPath(namespace)
-	fullPath := namespacePath + "/" + source.Name
 
-	project, err := t.client.findProject(ctx, fullPath)
+	project, err := t.lookupProject(ctx, fullPath)
 	if err == nil {
 		if err := validateProjectIdentity(project, namespace, fullPath, source.Name, visibility); err != nil {
 			return provider.TargetRepository{}, err
@@ -254,13 +267,14 @@ func (t *Target) EnsureRepository(ctx context.Context, source provider.Repositor
 		return mapTargetProject(project, namespace, fullPath, visibility)
 	}
 
-	var apiError *APIError
-	if !errors.As(err, &apiError) || apiError.StatusCode != http.StatusNotFound {
+	var notFound *ProjectNotFoundError
+	if !errors.As(err, &notFound) {
 		return provider.TargetRepository{}, err
 	}
 
 	project, err = t.client.createProject(ctx, source.Name, namespace.ID, visibility)
 	if err != nil {
+		var apiError *APIError
 		if errors.As(err, &apiError) && isProjectConflict(apiError) {
 			return provider.TargetRepository{}, &ProjectConflictError{
 				Project: fullPath,
@@ -273,6 +287,42 @@ func (t *Target) EnsureRepository(ctx context.Context, source provider.Repositor
 		return provider.TargetRepository{}, err
 	}
 	return mapTargetProject(project, namespace, fullPath, visibility)
+}
+
+func (t *Target) resolveRepository(ctx context.Context, source provider.Repository) (apiNamespace, string, string, error) {
+	visibility, err := targetVisibility(source.Visibility)
+	if err != nil {
+		return apiNamespace{}, "", "", &RepositoryIdentityError{
+			Repository: source.FullName,
+			Message:    err.Error(),
+		}
+	}
+	if err := validateRepositoryName(source.Name); err != nil {
+		return apiNamespace{}, "", "", &RepositoryIdentityError{
+			Repository: source.FullName,
+			Message:    err.Error(),
+		}
+	}
+
+	namespace, err := t.client.findNamespace(ctx, t.namespace)
+	if err != nil {
+		return apiNamespace{}, "", "", err
+	}
+	namespacePath := namespaceFullPath(namespace)
+	fullPath := namespacePath + "/" + source.Name
+	return namespace, fullPath, visibility, nil
+}
+
+func (t *Target) lookupProject(ctx context.Context, fullPath string) (apiProject, error) {
+	project, err := t.client.findProject(ctx, fullPath)
+	if err != nil {
+		var apiError *APIError
+		if errors.As(err, &apiError) && apiError.StatusCode == http.StatusNotFound {
+			return apiProject{}, &ProjectNotFoundError{Project: fullPath}
+		}
+		return apiProject{}, err
+	}
+	return project, nil
 }
 
 func validateTargetConfig(target config.TargetConfig) error {

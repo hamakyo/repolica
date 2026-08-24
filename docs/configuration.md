@@ -50,5 +50,18 @@ needs to make an authenticated request, and are not included in configuration
 output or validation errors.
 
 The default synchronization interval is `10m` and the default concurrency is
-`1` when those optional values are omitted. The current `check` command is
-implemented; `sync` and `status` are CLI skeletons for the following issues.
+`1` when those optional values are omitted. `check` validates configuration,
+and `status` discovers source repositories, reads the exact target project
+without creating it, compares branch and tag refs, and reports each target as
+`healthy`, `behind`, `diverged`, or `error`.
+
+Use human-readable output for terminal use:
+
+```bash
+repolica status --config repolica.yaml
+```
+
+Use `--json` for integrations. A status run exits with code `0` only when all
+repository/target pairs are healthy; `behind`, `diverged`, and `error` results
+return a non-zero exit code. A missing target project is reported as
+`behind`; status never creates a project as a side effect.

@@ -2,6 +2,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -9,6 +11,12 @@ import (
 	"strings"
 
 	"github.com/hamakyo/repolica/internal/config"
+	"github.com/hamakyo/repolica/internal/mirror"
+	"github.com/hamakyo/repolica/internal/provider"
+	"github.com/hamakyo/repolica/internal/provider/github"
+	"github.com/hamakyo/repolica/internal/provider/gitlab"
+	"github.com/hamakyo/repolica/internal/status"
+	"github.com/hamakyo/repolica/internal/verify"
 )
 
 const version = "0.1.0-pre-alpha"
@@ -48,13 +56,114 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "check":
 		return runCheck(args[1:], stdout, stderr)
-	case "sync", "status":
+	case "sync":
 		return runPlaceholder(args[0], args[1:], stdout, stderr)
+	case "status":
+		return runStatus(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n\n", args[0])
 		printUsage(stderr)
 		return exitUsage
 	}
+}
+
+func runStatus(args []string, stdout, stderr io.Writer) int {
+	configPath, jsonOutput, result := parseStatusFlags(args, stderr)
+	if result == flagHelp {
+		return exitOK
+	}
+	if result != flagOK {
+		return exitUsage
+	}
+
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "status: %v\n", err)
+		return exitFailure
+	}
+
+	ctx := context.Background()
+	sourceToken, err := cfg.SourceToken()
+	if err != nil {
+		fmt.Fprintf(stderr, "status: %v\n", err)
+		return exitFailure
+	}
+	source, err := github.NewSource(cfg.Source, cfg.Repositories, nil)
+	if err != nil {
+		fmt.Fprintf(stderr, "status: %v\n", err)
+		return exitFailure
+	}
+	repositories, err := source.Discover(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "status: discover source repositories: %v\n", err)
+		return exitFailure
+	}
+
+	requests := make([]verify.Request, 0, len(repositories)*len(cfg.Targets))
+	for _, targetConfig := range cfg.Targets {
+		targetToken, err := targetConfig.Token()
+		if err != nil {
+			fmt.Fprintf(stderr, "status: target %q: %v\n", targetConfig.Name, err)
+			return exitFailure
+		}
+		target, err := gitlab.NewTarget(targetConfig, nil)
+		if err != nil {
+			fmt.Fprintf(stderr, "status: target %q: %v\n", targetConfig.Name, err)
+			return exitFailure
+		}
+		lookup, ok := any(target).(provider.RepositoryLookup)
+		if !ok {
+			fmt.Fprintf(stderr, "status: target %q does not support repository lookup\n", targetConfig.Name)
+			return exitFailure
+		}
+
+		for _, repository := range repositories {
+			request := verify.Request{
+				Repository: repository,
+				TargetName: targetConfig.Name,
+				SourceCredentials: mirror.Credentials{
+					Username: "x-access-token",
+					Password: sourceToken,
+				},
+				TargetCredentials: mirror.Credentials{
+					Username: "oauth2",
+					Password: targetToken,
+				},
+			}
+			targetRepository, err := lookup.LookupRepository(ctx, repository)
+			if err != nil {
+				var missing *gitlab.ProjectNotFoundError
+				if errors.As(err, &missing) {
+					request.TargetMissing = true
+				} else {
+					request.TargetError = err
+				}
+			} else {
+				request.Target = targetRepository
+			}
+			requests = append(requests, request)
+		}
+	}
+
+	verifier, err := verify.NewVerifier(verify.VerifierConfig{Concurrency: cfg.Sync.Concurrency})
+	if err != nil {
+		fmt.Fprintf(stderr, "status: %v\n", err)
+		return exitFailure
+	}
+	report := verifier.VerifyAll(ctx, requests)
+	if jsonOutput {
+		err = status.WriteJSON(stdout, report)
+	} else {
+		err = status.WriteHuman(stdout, report)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "status: write report: %v\n", err)
+		return exitFailure
+	}
+	if report.HasProblems() {
+		return exitFailure
+	}
+	return exitOK
 }
 
 func runCheck(args []string, stdout, stderr io.Writer) int {
@@ -125,6 +234,25 @@ func parseConfigFlag(command string, args []string, stderr io.Writer) (string, f
 	return *configPath, flagOK
 }
 
+func parseStatusFlags(args []string, stderr io.Writer) (string, bool, flagResult) {
+	flags := flag.NewFlagSet("status", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	configPath := flags.String("config", "repolica.yaml", "path to the YAML configuration file")
+	jsonOutput := flags.Bool("json", false, "write machine-readable JSON output")
+	flags.Usage = func() { printCommandUsage("status", stderr) }
+	if err := flags.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return "", false, flagHelp
+		}
+		return "", false, flagError
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprintf(stderr, "status: unexpected argument %q\n", flags.Arg(0))
+		return "", false, flagError
+	}
+	return *configPath, *jsonOutput, flagOK
+}
+
 func knownCommand(command string) bool {
 	switch command {
 	case "check", "sync", "status":
@@ -160,10 +288,14 @@ func printCommandUsage(command string, writer io.Writer) {
 	case "sync":
 		fmt.Fprintln(writer, "Synchronize configured repositories (pre-alpha command skeleton).")
 	case "status":
-		fmt.Fprintln(writer, "Show replication health (pre-alpha command skeleton).")
+		fmt.Fprintln(writer, "Compare source and target Git refs and report replication health.")
 	}
 	fmt.Fprintln(writer)
 	fmt.Fprintln(writer, "Options:")
 	fmt.Fprintln(writer, "  --config string")
 	fmt.Fprintln(writer, "        path to the YAML configuration file (default \"repolica.yaml\")")
+	if command == "status" {
+		fmt.Fprintln(writer, "  --json")
+		fmt.Fprintln(writer, "        write machine-readable JSON output")
+	}
 }
