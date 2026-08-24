@@ -109,6 +109,14 @@ backup:
 
 設定ファイルの例は [`examples/repolica.yaml`](examples/repolica.yaml) を参照してください。
 
+ソースから設定を検証するには、次を実行します。
+
+```bash
+go run ./cmd/repolica check --config examples/repolica.yaml
+```
+
+設定と実行時の認証情報の扱いは、[`docs/configuration.md`](docs/configuration.md) にまとめています。
+
 ## アーキテクチャ
 
 RepolicaのCoreは、Gitプロバイダーに依存しない設計を目指します。
