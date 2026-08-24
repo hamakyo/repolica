@@ -1,0 +1,25 @@
+services:
+  repolica:
+    build:
+      context: ..
+    image: repolica:local
+    command: ["sync", "--config", "/etc/repolica/repolica.yaml"]
+    restart: unless-stopped
+    stop_grace_period: 1m
+    init: true
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./repolica.yaml:/etc/repolica/repolica.yaml:ro
+      - repolica-data:/var/lib/repolica/data
+    environment:
+      REPOLICA_GITHUB_TOKEN: ${REPOLICA_GITHUB_TOKEN:?set REPOLICA_GITHUB_TOKEN before starting}
+      REPOLICA_GITLAB_TOKEN: ${REPOLICA_GITLAB_TOKEN:?set REPOLICA_GITLAB_TOKEN before starting}
+
+volumes:
+  repolica-data:

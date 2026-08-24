@@ -8,13 +8,17 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/hamakyo/repolica/internal/config"
+	"github.com/hamakyo/repolica/internal/daemon"
 	"github.com/hamakyo/repolica/internal/mirror"
 	"github.com/hamakyo/repolica/internal/provider"
 	"github.com/hamakyo/repolica/internal/provider/github"
 	"github.com/hamakyo/repolica/internal/provider/gitlab"
+	"github.com/hamakyo/repolica/internal/replication"
 	"github.com/hamakyo/repolica/internal/status"
 	"github.com/hamakyo/repolica/internal/verify"
 )
@@ -57,7 +61,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "check":
 		return runCheck(args[1:], stdout, stderr)
 	case "sync":
-		return runPlaceholder(args[0], args[1:], stdout, stderr)
+		return runSync(args[1:], stdout, stderr)
 	case "status":
 		return runStatus(args[1:], stdout, stderr)
 	default:
@@ -65,6 +69,133 @@ func run(args []string, stdout, stderr io.Writer) int {
 		printUsage(stderr)
 		return exitUsage
 	}
+}
+
+type syncOptions struct {
+	configPath string
+	once       bool
+}
+
+func runSync(args []string, stdout, stderr io.Writer) int {
+	options, result := parseSyncFlags(args, stderr)
+	if result == flagHelp {
+		return exitOK
+	}
+	if result != flagOK {
+		return exitUsage
+	}
+
+	cfg, err := config.Load(options.configPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "sync: %v\n", err)
+		return exitFailure
+	}
+	service, err := newReplicationService(cfg)
+	if err != nil {
+		fmt.Fprintf(stderr, "sync: %v\n", err)
+		return exitFailure
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	runOnce := func(runContext context.Context) error {
+		report, runErr := service.RunOnce(runContext)
+		if err := replication.WriteHuman(stdout, report); err != nil {
+			return fmt.Errorf("write sync report: %w", err)
+		}
+		return runErr
+	}
+
+	if options.once {
+		if err := runOnce(ctx); err != nil {
+			if !errors.Is(err, context.Canceled) {
+				fmt.Fprintf(stderr, "sync: %v\n", err)
+			}
+			return exitFailure
+		}
+		return exitOK
+	}
+
+	fmt.Fprintf(stdout, "sync: running every %s\n", cfg.Interval())
+	scheduler := &daemon.Scheduler{
+		Interval: cfg.Interval(),
+		Job:      runOnce,
+		OnError: func(runErr error) {
+			fmt.Fprintf(stderr, "sync: %v\n", runErr)
+		},
+	}
+	if err := scheduler.Run(ctx); err != nil {
+		fmt.Fprintf(stderr, "sync: %v\n", err)
+		return exitFailure
+	}
+	return exitOK
+}
+
+func newReplicationService(cfg config.Config) (*replication.Service, error) {
+	sourceToken, err := cfg.SourceToken()
+	if err != nil {
+		return nil, fmt.Errorf("source credentials: %w", err)
+	}
+	sourceClient, err := github.NewClient(sourceToken, nil)
+	if err != nil {
+		return nil, err
+	}
+	source, err := github.NewSourceWithClient(cfg.Source, cfg.Repositories, sourceClient)
+	if err != nil {
+		return nil, err
+	}
+
+	targets := make([]replication.Target, 0, len(cfg.Targets))
+	for _, targetConfig := range cfg.Targets {
+		targetToken, err := targetConfig.Token()
+		if err != nil {
+			return nil, fmt.Errorf("target %q credentials: %w", targetConfig.Name, err)
+		}
+		targetClient, err := gitlab.NewClientWithBaseURL(targetConfig.URL, targetToken, nil)
+		if err != nil {
+			return nil, fmt.Errorf("target %q: %w", targetConfig.Name, err)
+		}
+		target, err := gitlab.NewTargetWithClient(targetConfig, targetClient)
+		if err != nil {
+			return nil, fmt.Errorf("target %q: %w", targetConfig.Name, err)
+		}
+		targets = append(targets, replication.Target{
+			Name:    targetConfig.Name,
+			Adapter: target,
+			Credentials: mirror.Credentials{
+				Username: "oauth2",
+				Password: targetToken,
+			},
+		})
+	}
+
+	engine, err := mirror.NewEngine(mirror.EngineConfig{
+		CacheDir:    cfg.Sync.CacheDir,
+		Concurrency: cfg.Sync.Concurrency,
+		Prune:       cfg.Sync.Prune,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var verifier replication.Verifier
+	if cfg.Sync.Verify {
+		configuredVerifier, err := verify.NewVerifier(verify.VerifierConfig{Concurrency: cfg.Sync.Concurrency})
+		if err != nil {
+			return nil, err
+		}
+		verifier = configuredVerifier
+	}
+	return replication.NewService(replication.ServiceConfig{
+		Source: source,
+		SourceCredentials: mirror.Credentials{
+			Username: "x-access-token",
+			Password: sourceToken,
+		},
+		Targets:  targets,
+		Syncer:   engine,
+		Verify:   cfg.Sync.Verify,
+		Verifier: verifier,
+	})
 }
 
 func runStatus(args []string, stdout, stderr io.Writer) int {
@@ -192,22 +323,6 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-func runPlaceholder(command string, args []string, stdout, stderr io.Writer) int {
-	configPath, result := parseConfigFlag(command, args, stderr)
-	if result == flagHelp {
-		return exitOK
-	}
-	if result != flagOK {
-		return exitUsage
-	}
-	if _, err := config.Load(configPath); err != nil {
-		fmt.Fprintf(stderr, "%s: %v\n", command, err)
-		return exitFailure
-	}
-	fmt.Fprintf(stderr, "%s: command is not implemented yet in %s\n", command, version)
-	return exitFailure
-}
-
 type flagResult uint8
 
 const (
@@ -232,6 +347,25 @@ func parseConfigFlag(command string, args []string, stderr io.Writer) (string, f
 		return "", flagError
 	}
 	return *configPath, flagOK
+}
+
+func parseSyncFlags(args []string, stderr io.Writer) (syncOptions, flagResult) {
+	flags := flag.NewFlagSet("sync", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	configPath := flags.String("config", "repolica.yaml", "path to the YAML configuration file")
+	once := flags.Bool("once", false, "run one synchronization and exit")
+	flags.Usage = func() { printCommandUsage("sync", stderr) }
+	if err := flags.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return syncOptions{}, flagHelp
+		}
+		return syncOptions{}, flagError
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprintf(stderr, "sync: unexpected argument %q\n", flags.Arg(0))
+		return syncOptions{}, flagError
+	}
+	return syncOptions{configPath: *configPath, once: *once}, flagOK
 }
 
 func parseStatusFlags(args []string, stderr io.Writer) (string, bool, flagResult) {
@@ -286,7 +420,7 @@ func printCommandUsage(command string, writer io.Writer) {
 	case "check":
 		fmt.Fprintln(writer, "Validate and summarize a Repolica YAML configuration without resolving token values.")
 	case "sync":
-		fmt.Fprintln(writer, "Synchronize configured repositories (pre-alpha command skeleton).")
+		fmt.Fprintln(writer, "Synchronize configured repositories once or continuously at sync.interval.")
 	case "status":
 		fmt.Fprintln(writer, "Compare source and target Git refs and report replication health.")
 	}
@@ -294,6 +428,10 @@ func printCommandUsage(command string, writer io.Writer) {
 	fmt.Fprintln(writer, "Options:")
 	fmt.Fprintln(writer, "  --config string")
 	fmt.Fprintln(writer, "        path to the YAML configuration file (default \"repolica.yaml\")")
+	if command == "sync" {
+		fmt.Fprintln(writer, "  --once")
+		fmt.Fprintln(writer, "        run one synchronization and exit")
+	}
 	if command == "status" {
 		fmt.Fprintln(writer, "  --json")
 		fmt.Fprintln(writer, "        write machine-readable JSON output")

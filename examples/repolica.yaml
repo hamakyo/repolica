@@ -22,6 +22,7 @@ sync:
   concurrency: 2
   prune: true
   verify: true
+  cache_dir: data/mirrors
 
 backup:
   enabled: false

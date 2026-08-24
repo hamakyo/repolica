@@ -24,6 +24,7 @@ const (
 
 	defaultSyncInterval = 10 * time.Minute
 	defaultConcurrency  = 1
+	defaultCacheDir     = "data/mirrors"
 )
 
 var environmentVariableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -64,13 +65,14 @@ type RepositoryFilter struct {
 	Exclude    []string     `yaml:"exclude"`
 }
 
-// SyncConfig controls the replication loop. The engine will consume these
-// values in later implementation stages.
+// SyncConfig controls one-shot and daemon synchronization runs, including
+// verification and the persistent local mirror cache.
 type SyncConfig struct {
 	Interval    string `yaml:"interval"`
 	Concurrency int    `yaml:"concurrency"`
 	Prune       bool   `yaml:"prune"`
 	Verify      bool   `yaml:"verify"`
+	CacheDir    string `yaml:"cache_dir"`
 }
 
 // BackupConfig reserves the independent snapshot settings for a later
@@ -268,6 +270,7 @@ func (c *Config) normalize() {
 		c.Repositories.Exclude[index] = strings.TrimSpace(c.Repositories.Exclude[index])
 	}
 	c.Sync.Interval = strings.TrimSpace(c.Sync.Interval)
+	c.Sync.CacheDir = strings.TrimSpace(c.Sync.CacheDir)
 }
 
 func (c *Config) applyDefaults() {
@@ -276,6 +279,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Sync.Concurrency == 0 {
 		c.Sync.Concurrency = defaultConcurrency
+	}
+	if c.Sync.CacheDir == "" {
+		c.Sync.CacheDir = defaultCacheDir
 	}
 }
 

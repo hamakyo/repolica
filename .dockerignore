@@ -1,0 +1,15 @@
+.git
+.github
+data
+repolica-data
+repolica.yaml
+repolica.local.yaml
+examples/repolica.yaml
+examples/repolica.local.yaml
+.env
+.env.*
+*.secret
+*.key
+*.pem
+*.test
+*.log

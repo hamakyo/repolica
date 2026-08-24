@@ -108,11 +108,13 @@ cmd/
   repolica/
 internal/
   config/
+  daemon/
   provider/
     github/
     gitlab/
   planner/
   mirror/
+  replication/
   verify/
   status/
 ```
@@ -127,17 +129,30 @@ The configuration describes intent, not provider-specific execution steps.
 source:
   provider: github
   owner: hamakyo
+  token_env: REPOLICA_GITHUB_TOKEN
 
 targets:
-  - provider: gitlab
+  - name: home-gitlab
+    provider: gitlab
     url: https://gitlab.example.com
     namespace: hamakyo
+    token_env: REPOLICA_GITLAB_TOKEN
 
 sync:
   interval: 10m
+  cache_dir: data/mirrors
 ```
 
 Authentication material should be supplied through environment variables or secret mounts rather than committed configuration files.
+
+The local mirror cache is configured with `sync.cache_dir`. It must live on
+persistent writable storage for daemon or container operation; the cache
+contains bare Git state and credential-free remote configuration only.
+
+The `sync` command executes one run immediately and then repeats it at
+`sync.interval` unless `--once` is supplied. The scheduler serializes runs and
+passes SIGINT/SIGTERM cancellation to the active run. A failed repository or
+target is recorded independently so later runs can retry it.
 
 ## Failure behavior
 
