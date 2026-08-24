@@ -91,6 +91,42 @@ func (c Credentials) valid(label string) error {
 	return nil
 }
 
+// RuntimeCredentials prepares a temporary askpass environment for one or
+// more Git commands. The helper contains no secret; values are supplied only
+// through the command environment and are removed when Close is called.
+type RuntimeCredentials struct {
+	credentials Credentials
+	askPass     *askPass
+}
+
+// NewRuntimeCredentials creates a runtime-only Git credential environment.
+func NewRuntimeCredentials(credentials Credentials) (*RuntimeCredentials, error) {
+	if err := credentials.valid("runtime"); err != nil {
+		return nil, err
+	}
+	askPass, err := newAskPass(credentials)
+	if err != nil {
+		return nil, err
+	}
+	return &RuntimeCredentials{credentials: credentials, askPass: askPass}, nil
+}
+
+// Environment returns the environment overlay for Git commands.
+func (c *RuntimeCredentials) Environment() map[string]string {
+	if c == nil {
+		return map[string]string{"GIT_TERMINAL_PROMPT": "0"}
+	}
+	return c.askPass.environment(c.credentials)
+}
+
+// Close removes the temporary credential helper.
+func (c *RuntimeCredentials) Close() {
+	if c == nil || c.askPass == nil {
+		return
+	}
+	c.askPass.Close()
+}
+
 // SyncRequest pairs a source repository with its already-provisioned target.
 // Provider adapters remain responsible for producing these descriptors.
 type SyncRequest struct {
@@ -347,7 +383,20 @@ func (e *Engine) ensureMirror(ctx context.Context, repository, mirrorPath string
 }
 
 func (e *Engine) run(ctx context.Context, repository, operation string, args []string, environment map[string]string, sensitive []string) (CommandResult, error) {
-	result, err := e.runner.Run(ctx, "", args, environment)
+	return RunCommand(ctx, e.runner, operation, args, environment, sensitive)
+}
+
+// RunCommand executes one Git command through runner and sanitizes its error
+// output. It is shared by verification so all Git operations use the same
+// credential and redaction boundary.
+func RunCommand(ctx context.Context, runner CommandRunner, operation string, args []string, environment map[string]string, sensitive []string) (CommandResult, error) {
+	if ctx == nil {
+		return CommandResult{}, fmt.Errorf("git command requires a non-nil context")
+	}
+	if runner == nil {
+		runner = ExecRunner{}
+	}
+	result, err := runner.Run(ctx, "", args, environment)
 	if err == nil {
 		return result, nil
 	}
@@ -466,6 +515,12 @@ func validatedRemoteURL(raw, label string) (string, error) {
 		}
 	}
 	return value, nil
+}
+
+// ValidateRemoteURL rejects unsafe remote forms before they can reach a
+// persisted Git remote or a command argument.
+func ValidateRemoteURL(raw, label string) (string, error) {
+	return validatedRemoteURL(raw, label)
 }
 
 func isSCPRemote(value string) bool {

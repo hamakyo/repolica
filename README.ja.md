@@ -62,7 +62,7 @@ v0.1では以下を対象外とします。
 - DNSやRoutingを含む自動フェイルオーバー
 - Repolica自体のマルチノードHA
 
-## 予定しているCLI
+## CLI
 
 ```bash
 repolica sync
@@ -73,14 +73,12 @@ repolica check
 ステータス表示例：
 
 ```text
-Repolica
+Repolica status
 
-OK  tilelog-lens   synced     12s ago
-OK  StreamPulse    synced     14s ago
-OK  okf-skills     synced     17s ago
-ERR lpbench        behind      2 commits
+OK   home-gitlab              hamakyo/tilelog-lens       healthy (12/12 refs)
+WARN home-gitlab              hamakyo/lpbench            behind (10/12 refs)
 
-4 repositories: 3 healthy, 1 degraded
+2 repositories: 1 healthy, 1 behind, 0 diverged, 0 error
 ```
 
 ## 設定例
@@ -89,11 +87,14 @@ ERR lpbench        behind      2 commits
 source:
   provider: github
   owner: hamakyo
+  token_env: REPOLICA_GITHUB_TOKEN
 
 targets:
-  - provider: gitlab
+  - name: home-gitlab
+    provider: gitlab
     url: https://gitlab.example.com
     namespace: hamakyo
+    token_env: REPOLICA_GITLAB_TOKEN
 
 sync:
   interval: 10m
@@ -145,7 +146,7 @@ RepolicaのCoreは、Gitプロバイダーに依存しない設計を目指し�
 
 ## 現在のステータス
 
-**Pre-alpha**。実装に入る前に、アーキテクチャとv0.1の契約を固めている段階です。
+**Pre-alpha**。アーキテクチャとv0.1の実装を継続的に更新している段階です。
 
 ## Contributing
 

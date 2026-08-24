@@ -36,19 +36,19 @@ Goal: provide a trustworthy, self-hosted one-way replication loop for individual
 
 ### Verification
 
-- [ ] Enumerate source refs.
-- [ ] Enumerate target refs.
-- [ ] Compare expected ref tips.
-- [ ] Classify `healthy`, `behind`, `diverged`, and `error` states.
+- [x] Enumerate source refs.
+- [x] Enumerate target refs.
+- [x] Compare expected ref tips.
+- [x] Classify `healthy`, `behind`, `diverged`, and `error` states.
 
 ### CLI
 
 - [ ] `repolica sync`
-- [ ] `repolica status`
-- [ ] `repolica check`
-- [ ] Human-readable output.
-- [ ] Machine-readable JSON output.
-- [ ] Meaningful exit codes for automation.
+- [x] `repolica status`
+- [x] `repolica check`
+- [x] Human-readable output.
+- [x] Machine-readable JSON output.
+- [x] Meaningful exit codes for automation.
 
 ### Distribution
 

@@ -104,6 +104,36 @@ func TestEnsureRepositoryCreatesMissingProjectWithNamespaceAndVisibility(t *test
 	}
 }
 
+func TestLookupRepositoryReportsMissingWithoutCreatingProject(t *testing.T) {
+	createCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertGitLabRequest(t, r, "gitlab-token")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces/hamakyo":
+			writeJSON(t, w, apiNamespace{ID: 7, Path: "hamakyo", FullPath: "hamakyo"})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/projects/hamakyo/service":
+			w.WriteHeader(http.StatusNotFound)
+			writeJSON(t, w, map[string]string{"message": "404 Project Not Found"})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v4/projects":
+			createCalls++
+			http.Error(w, "lookup must not create projects", http.StatusInternalServerError)
+		default:
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+
+	target := newTestTarget(t, server, "hamakyo")
+	_, err := target.LookupRepository(context.Background(), sourceRepository("service", provider.VisibilityPrivate))
+	var notFound *ProjectNotFoundError
+	if !errors.As(err, &notFound) {
+		t.Fatalf("LookupRepository() error = %T %v, want ProjectNotFoundError", err, err)
+	}
+	if createCalls != 0 {
+		t.Fatalf("LookupRepository() made %d project creation requests, want none", createCalls)
+	}
+}
+
 func TestEnsureRepositoryRejectsExistingIdentityMismatch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

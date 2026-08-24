@@ -62,7 +62,7 @@ Out of scope for v0.1:
 - Automatic failover DNS/routing
 - Multi-node Repolica high availability
 
-## Planned CLI
+## CLI
 
 ```bash
 repolica sync
@@ -73,14 +73,12 @@ repolica check
 Example status output:
 
 ```text
-Repolica
+Repolica status
 
-OK  tilelog-lens   synced     12s ago
-OK  StreamPulse    synced     14s ago
-OK  okf-skills     synced     17s ago
-ERR lpbench        behind      2 commits
+OK   home-gitlab              hamakyo/tilelog-lens       healthy (12/12 refs)
+WARN home-gitlab              hamakyo/lpbench            behind (10/12 refs)
 
-4 repositories: 3 healthy, 1 degraded
+2 repositories: 1 healthy, 1 behind, 0 diverged, 0 error
 ```
 
 ## Example configuration
@@ -89,11 +87,14 @@ ERR lpbench        behind      2 commits
 source:
   provider: github
   owner: hamakyo
+  token_env: REPOLICA_GITHUB_TOKEN
 
 targets:
-  - provider: gitlab
+  - name: home-gitlab
+    provider: gitlab
     url: https://gitlab.example.com
     namespace: hamakyo
+    token_env: REPOLICA_GITLAB_TOKEN
 
 sync:
   interval: 10m
@@ -146,7 +147,7 @@ See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## Status
 
-**Pre-alpha.** The architecture and v0.1 contract are being defined before implementation.
+**Pre-alpha.** The architecture and v0.1 implementation are still evolving.
 
 ## Contributing
 

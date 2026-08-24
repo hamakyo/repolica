@@ -48,3 +48,10 @@ type Source interface {
 type Target interface {
 	EnsureRepository(context.Context, Repository) (TargetRepository, error)
 }
+
+// RepositoryLookup reads the corresponding target repository without
+// creating or mutating it. Status and verification commands use this
+// capability so an absent target can be reported instead of provisioned.
+type RepositoryLookup interface {
+	LookupRepository(context.Context, Repository) (TargetRepository, error)
+}

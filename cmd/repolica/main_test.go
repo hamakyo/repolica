@@ -87,6 +87,44 @@ func TestRunCommandHelp(t *testing.T) {
 	}
 }
 
+func TestRunStatusHelpIncludesJSONOption(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	if got := run([]string{"status", "--help"}, &stdout, &stderr); got != exitOK {
+		t.Fatalf("run() exit code = %d, want %d", got, exitOK)
+	}
+	if !strings.Contains(stderr.String(), "--json") {
+		t.Fatalf("status help = %q, want JSON option", stderr.String())
+	}
+}
+
+func TestRunStatusFailsBeforeNetworkWhenSourceCredentialIsMissing(t *testing.T) {
+	t.Setenv("GITHUB_TOKEN", "")
+	path := writeConfig(t, `
+source:
+  provider: github
+  owner: hamakyo
+  token_env: GITHUB_TOKEN
+targets:
+  - name: standby
+    provider: gitlab
+    url: https://gitlab.example.com
+    namespace: hamakyo
+    token_env: GITLAB_TOKEN
+sync:
+  interval: 15m
+`)
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	if got := run([]string{"status", "--config", path}, &stdout, &stderr); got != exitFailure {
+		t.Fatalf("run() exit code = %d, want %d", got, exitFailure)
+	}
+	if !strings.Contains(stderr.String(), "GITHUB_TOKEN") {
+		t.Fatalf("stderr = %q, want missing source credential", stderr.String())
+	}
+}
+
 func writeConfig(t *testing.T, contents string) string {
 	t.Helper()
 	directory := t.TempDir()
