@@ -30,3 +30,6 @@ jobs:
 
       - name: Build packages
         run: go build ./...
+
+      - name: Build Docker image
+        run: docker build --tag repolica:ci .
