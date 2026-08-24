@@ -28,11 +28,11 @@ Goal: provide a trustworthy, self-hosted one-way replication loop for individual
 
 ### Replication engine
 
-- [ ] Create or reuse a local bare mirror cache.
-- [ ] Fetch and prune source refs.
-- [ ] Push the intended ref set to the target.
-- [ ] Isolate failures per repository.
-- [ ] Prevent secrets from appearing in logs.
+- [x] Create or reuse a local bare mirror cache.
+- [x] Fetch and prune source refs.
+- [x] Push the intended ref set to the target.
+- [x] Isolate failures per repository.
+- [x] Prevent secrets from appearing in logs.
 
 ### Verification
 
