@@ -21,7 +21,6 @@ import (
 
 const (
 	apiPath          = "/api/v4/"
-	pageSize         = 100
 	maxErrorBodySize = 64 * 1024
 	userAgent        = "repolica/0.1"
 )
@@ -262,7 +261,7 @@ func (t *Target) EnsureRepository(ctx context.Context, source provider.Repositor
 
 	project, err = t.client.createProject(ctx, source.Name, namespace.ID, visibility)
 	if err != nil {
-		if errors.As(err, &apiError) && apiError.StatusCode == http.StatusConflict {
+		if errors.As(err, &apiError) && isProjectConflict(apiError) {
 			return provider.TargetRepository{}, &ProjectConflictError{
 				Project: fullPath,
 				Message: apiError.Message,
@@ -327,44 +326,30 @@ func targetVisibility(visibility provider.Visibility) (string, error) {
 }
 
 func (c *Client) findNamespace(ctx context.Context, requested string) (apiNamespace, error) {
-	nextURL := c.endpoint("namespaces", url.Values{
-		"page":     {"1"},
-		"per_page": {strconv.Itoa(pageSize)},
-		"search":   {requested},
-	})
-	var matches []apiNamespace
-	for nextURL != nil {
-		var response []apiNamespace
-		next, err := c.doJSON(ctx, http.MethodGet, "namespace lookup", nextURL, nil, &response)
-		if err != nil {
-			return apiNamespace{}, err
+	var namespace apiNamespace
+	err := c.doJSON(ctx, http.MethodGet, "namespace lookup", c.namespaceEndpoint(requested), nil, &namespace)
+	if err != nil {
+		var apiError *APIError
+		if errors.As(err, &apiError) && apiError.StatusCode == http.StatusNotFound {
+			return apiNamespace{}, &NamespaceError{Namespace: requested, Message: "exact namespace was not found"}
 		}
-		for _, namespace := range response {
-			if namespaceFullPath(namespace) == requested {
-				matches = append(matches, namespace)
-			}
-		}
-		nextURL, err = c.nextPageURL(next, len(response), nextURL)
-		if err != nil {
-			return apiNamespace{}, err
+		return apiNamespace{}, err
+	}
+	if namespaceFullPath(namespace) != requested {
+		return apiNamespace{}, &NamespaceError{
+			Namespace: requested,
+			Message:   fmt.Sprintf("namespace full_path is %q", namespaceFullPath(namespace)),
 		}
 	}
-
-	if len(matches) == 0 {
-		return apiNamespace{}, &NamespaceError{Namespace: requested, Message: "exact namespace was not found"}
-	}
-	if len(matches) > 1 {
-		return apiNamespace{}, &NamespaceError{Namespace: requested, Message: "multiple exact namespaces were returned"}
-	}
-	if matches[0].ID <= 0 {
+	if namespace.ID <= 0 {
 		return apiNamespace{}, &NamespaceError{Namespace: requested, Message: "namespace response did not contain a stable id"}
 	}
-	return matches[0], nil
+	return namespace, nil
 }
 
 func (c *Client) findProject(ctx context.Context, fullPath string) (apiProject, error) {
 	var project apiProject
-	_, err := c.doJSON(ctx, http.MethodGet, "project lookup", c.projectEndpoint(fullPath), nil, &project)
+	err := c.doJSON(ctx, http.MethodGet, "project lookup", c.projectEndpoint(fullPath), nil, &project)
 	return project, err
 }
 
@@ -376,8 +361,21 @@ func (c *Client) createProject(ctx context.Context, name string, namespaceID int
 		"visibility":   visibility,
 	}
 	var project apiProject
-	_, err := c.doJSON(ctx, http.MethodPost, "project creation", c.endpoint("projects", nil), payload, &project)
+	err := c.doJSON(ctx, http.MethodPost, "project creation", c.endpoint("projects", nil), payload, &project)
 	return project, err
+}
+
+func isProjectConflict(apiError *APIError) bool {
+	if apiError.StatusCode == http.StatusConflict {
+		return true
+	}
+	if apiError.StatusCode != http.StatusBadRequest {
+		return false
+	}
+
+	message := strings.ToLower(apiError.Message)
+	return strings.Contains(message, "has already been taken") &&
+		(strings.Contains(message, "name") || strings.Contains(message, "path"))
 }
 
 func validateProjectIdentity(project apiProject, namespace apiNamespace, fullPath, name, visibility string) error {
@@ -477,19 +475,25 @@ func (c *Client) projectEndpoint(fullPath string) *url.URL {
 	return c.apiBaseURL.ResolveReference(&url.URL{Path: path, RawPath: escapedPath})
 }
 
-func (c *Client) doJSON(ctx context.Context, method, operation string, endpoint *url.URL, payload any, target any) (*url.URL, error) {
+func (c *Client) namespaceEndpoint(fullPath string) *url.URL {
+	path := "namespaces/" + fullPath
+	escapedPath := "namespaces/" + url.PathEscape(fullPath)
+	return c.apiBaseURL.ResolveReference(&url.URL{Path: path, RawPath: escapedPath})
+}
+
+func (c *Client) doJSON(ctx context.Context, method, operation string, endpoint *url.URL, payload any, target any) error {
 	var requestBody io.Reader
 	if payload != nil {
 		data, err := json.Marshal(payload)
 		if err != nil {
-			return nil, &APIError{Operation: operation, Message: "could not encode GitLab request"}
+			return &APIError{Operation: operation, Message: "could not encode GitLab request"}
 		}
 		requestBody = bytes.NewReader(data)
 	}
 
 	request, err := http.NewRequestWithContext(ctx, method, endpoint.String(), requestBody)
 	if err != nil {
-		return nil, &APIError{Operation: operation, Message: "could not create GitLab request"}
+		return &APIError{Operation: operation, Message: "could not create GitLab request"}
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("PRIVATE-TOKEN", c.token)
@@ -503,82 +507,31 @@ func (c *Client) doJSON(ctx context.Context, method, operation string, endpoint 
 		if response != nil && response.Body != nil {
 			_ = response.Body.Close()
 		}
-		return nil, &APIError{Operation: operation, Message: sanitizeMessage(err.Error(), c.token)}
+		return &APIError{Operation: operation, Message: sanitizeMessage(err.Error(), c.token)}
 	}
 	defer response.Body.Close()
 
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		body, err := io.ReadAll(io.LimitReader(response.Body, maxErrorBodySize))
 		if err != nil {
-			return nil, &APIError{
+			return &APIError{
 				Operation:  operation,
 				StatusCode: response.StatusCode,
 				Message:    "could not read GitLab response body",
 			}
 		}
-		return nil, classifyHTTPError(operation, response.StatusCode, body, c.token)
+		return classifyHTTPError(operation, response.StatusCode, body, c.token)
 	}
 	if target != nil {
 		if err := json.NewDecoder(response.Body).Decode(target); err != nil {
-			return nil, &APIError{
+			return &APIError{
 				Operation:  operation,
 				StatusCode: response.StatusCode,
 				Message:    "GitLab returned an invalid JSON response",
 			}
 		}
 	}
-	return c.nextLink(response.Header.Get("Link"))
-}
-
-func (c *Client) nextPageURL(linkURL *url.URL, itemCount int, currentURL *url.URL) (*url.URL, error) {
-	if linkURL != nil {
-		return linkURL, nil
-	}
-	if itemCount < pageSize {
-		return nil, nil
-	}
-	page, err := strconv.Atoi(currentURL.Query().Get("page"))
-	if err != nil || page < 1 {
-		return nil, &APIError{Operation: "namespace lookup pagination", Message: "GitLab response did not contain a valid page number"}
-	}
-	nextURL := *currentURL
-	query := nextURL.Query()
-	query.Set("page", strconv.Itoa(page+1))
-	nextURL.RawQuery = query.Encode()
-	return &nextURL, nil
-}
-
-func (c *Client) nextLink(header string) (*url.URL, error) {
-	for _, entry := range strings.Split(header, ",") {
-		parts := strings.Split(entry, ";")
-		if len(parts) < 2 {
-			continue
-		}
-		relation := ""
-		for _, parameter := range parts[1:] {
-			parameter = strings.TrimSpace(parameter)
-			if strings.HasPrefix(parameter, "rel=") {
-				relation = strings.Trim(strings.TrimPrefix(parameter, "rel="), `"`)
-				break
-			}
-		}
-		if !containsRelation(relation, "next") {
-			continue
-		}
-		rawURL := strings.TrimSpace(strings.Trim(parts[0], "<>"))
-		nextURL, err := url.Parse(rawURL)
-		if err != nil {
-			return nil, &APIError{Operation: "namespace lookup pagination", Message: "GitLab returned an invalid next-page URL"}
-		}
-		if !nextURL.IsAbs() {
-			nextURL = c.apiBaseURL.ResolveReference(nextURL)
-		}
-		if nextURL.Scheme != c.apiBaseURL.Scheme || nextURL.Host != c.apiBaseURL.Host || nextURL.User != nil || strings.Contains(nextURL.String(), c.token) {
-			return nil, &APIError{Operation: "namespace lookup pagination", Message: "GitLab returned a next-page URL for an unexpected host"}
-		}
-		return nextURL, nil
-	}
-	return nil, nil
+	return nil
 }
 
 func classifyHTTPError(operation string, statusCode int, body []byte, token string) error {
@@ -616,15 +569,6 @@ func sanitizeMessage(message, token string) string {
 		return "GitLab returned an error response"
 	}
 	return message
-}
-
-func containsRelation(relations, wanted string) bool {
-	for _, relation := range strings.Fields(relations) {
-		if relation == wanted {
-			return true
-		}
-	}
-	return false
 }
 
 type apiNamespace struct {

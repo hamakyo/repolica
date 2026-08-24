@@ -17,11 +17,8 @@ func TestEnsureRepositoryReusesExactExistingProject(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assertGitLabRequest(t, r, "gitlab-token")
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces":
-			if got := r.URL.Query().Get("search"); got != "hamakyo" {
-				t.Errorf("namespace search = %q, want hamakyo", got)
-			}
-			writeJSON(t, w, []apiNamespace{{ID: 7, Path: "hamakyo", FullPath: "hamakyo"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces/hamakyo":
+			writeJSON(t, w, apiNamespace{ID: 7, Path: "hamakyo", FullPath: "hamakyo"})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v4/projects/"):
 			if r.URL.Path != "/api/v4/projects/hamakyo/service" {
 				t.Errorf("project lookup path = %q, want encoded full path", r.URL.Path)
@@ -60,8 +57,8 @@ func TestEnsureRepositoryCreatesMissingProjectWithNamespaceAndVisibility(t *test
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assertGitLabRequest(t, r, "gitlab-token")
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces":
-			writeJSON(t, w, []apiNamespace{{ID: 12, Path: "group", FullPath: "group"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces/group":
+			writeJSON(t, w, apiNamespace{ID: 12, Path: "group", FullPath: "group"})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v4/projects/"):
 			w.WriteHeader(http.StatusNotFound)
 			writeJSON(t, w, map[string]string{"message": "404 Project Not Found"})
@@ -110,8 +107,8 @@ func TestEnsureRepositoryCreatesMissingProjectWithNamespaceAndVisibility(t *test
 func TestEnsureRepositoryRejectsExistingIdentityMismatch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces":
-			writeJSON(t, w, []apiNamespace{{ID: 7, Path: "hamakyo", FullPath: "hamakyo"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces/hamakyo":
+			writeJSON(t, w, apiNamespace{ID: 7, Path: "hamakyo", FullPath: "hamakyo"})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v4/projects/"):
 			writeJSON(t, w, apiProject{
 				ID:                93,
@@ -142,8 +139,8 @@ func TestEnsureRepositoryRejectsExistingIdentityMismatch(t *testing.T) {
 func TestEnsureRepositoryRejectsExistingVisibilityMismatch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces":
-			writeJSON(t, w, []apiNamespace{{ID: 7, Path: "hamakyo", FullPath: "hamakyo"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces/hamakyo":
+			writeJSON(t, w, apiNamespace{ID: 7, Path: "hamakyo", FullPath: "hamakyo"})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v4/projects/"):
 			writeJSON(t, w, apiProject{
 				ID:                94,
@@ -174,8 +171,8 @@ func TestEnsureRepositoryRejectsExistingVisibilityMismatch(t *testing.T) {
 func TestEnsureRepositoryReturnsConflictWithoutOverwriting(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces":
-			writeJSON(t, w, []apiNamespace{{ID: 7, Path: "hamakyo", FullPath: "hamakyo"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces/hamakyo":
+			writeJSON(t, w, apiNamespace{ID: 7, Path: "hamakyo", FullPath: "hamakyo"})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v4/projects/"):
 			w.WriteHeader(http.StatusNotFound)
 			writeJSON(t, w, map[string]string{"message": "404 Project Not Found"})
@@ -196,6 +193,72 @@ func TestEnsureRepositoryReturnsConflictWithoutOverwriting(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "hamakyo/service") {
 		t.Errorf("conflict error = %v, want project identity", err)
+	}
+}
+
+func TestEnsureRepositoryResolvesNestedNamespace(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertGitLabRequest(t, r, "gitlab-token")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces/group/subgroup":
+			if got, want := r.URL.EscapedPath(), "/api/v4/namespaces/group%2Fsubgroup"; got != want {
+				t.Errorf("namespace lookup path = %q, want %q", got, want)
+			}
+			writeJSON(t, w, apiNamespace{ID: 17, Path: "subgroup", FullPath: "group/subgroup", ParentID: 11})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/projects/group/subgroup/service":
+			writeJSON(t, w, apiProject{
+				ID:                95,
+				Name:              "service",
+				Path:              "service",
+				PathWithNamespace: "group/subgroup/service",
+				Visibility:        "private",
+				HTTPURLToRepo:     "https://gitlab.example.com/group/subgroup/service.git",
+				WebURL:            "https://gitlab.example.com/group/subgroup/service",
+				Namespace:         apiNamespace{ID: 17, FullPath: "group/subgroup"},
+			})
+		default:
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+
+	target := newTestTarget(t, server, "group/subgroup")
+	result, err := target.EnsureRepository(context.Background(), sourceRepository("service", provider.VisibilityPrivate))
+	if err != nil {
+		t.Fatalf("EnsureRepository() error = %v", err)
+	}
+	if result.ID != "95" || result.FullName != "group/subgroup/service" || result.Namespace != "group/subgroup" {
+		t.Fatalf("EnsureRepository() = %#v, want nested namespace project descriptor", result)
+	}
+}
+
+func TestEnsureRepositoryClassifiesNameTakenBadRequest(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/namespaces/hamakyo":
+			writeJSON(t, w, apiNamespace{ID: 7, Path: "hamakyo", FullPath: "hamakyo"})
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v4/projects/"):
+			w.WriteHeader(http.StatusNotFound)
+			writeJSON(t, w, map[string]string{"message": "404 Project Not Found"})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v4/projects":
+			w.WriteHeader(http.StatusBadRequest)
+			writeJSON(t, w, map[string]any{
+				"message": map[string][]string{
+					"name": {"has already been taken"},
+					"path": {"has already been taken"},
+				},
+			})
+		default:
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+
+	target := newTestTarget(t, server, "hamakyo")
+	_, err := target.EnsureRepository(context.Background(), sourceRepository("service", provider.VisibilityPublic))
+	var conflictError *ProjectConflictError
+	if !errors.As(err, &conflictError) {
+		t.Fatalf("EnsureRepository() error = %T %v, want ProjectConflictError", err, err)
 	}
 }
 
@@ -234,7 +297,12 @@ func TestEnsureRepositoryClassifiesPermissionFailure(t *testing.T) {
 
 func TestEnsureRepositoryRejectsMissingNamespace(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(t, w, []apiNamespace{{ID: 7, Path: "other", FullPath: "other"}})
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v4/namespaces/hamakyo" {
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		writeJSON(t, w, map[string]string{"message": "404 Namespace Not Found"})
 	}))
 	defer server.Close()
 
@@ -280,6 +348,9 @@ func TestProjectEndpointEscapesNamespaceSeparator(t *testing.T) {
 	}
 	if got, want := client.projectEndpoint("group/service").EscapedPath(), "/api/v4/projects/group%2Fservice"; got != want {
 		t.Errorf("project endpoint = %q, want %q", got, want)
+	}
+	if got, want := client.namespaceEndpoint("group/subgroup").EscapedPath(), "/api/v4/namespaces/group%2Fsubgroup"; got != want {
+		t.Errorf("namespace endpoint = %q, want %q", got, want)
 	}
 }
 
