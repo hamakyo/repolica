@@ -9,7 +9,7 @@ Goal: provide a trustworthy, self-hosted one-way replication loop for individual
 ### Configuration
 
 - [x] Parse and validate `repolica.yaml`.
-- [x] Read credentials from environment variables / secret mounts.
+- [x] Read credentials from environment variables.
 - [x] Support repository include/exclude filters.
 
 ### GitHub source adapter

@@ -217,6 +217,49 @@ func TestDiscoverEmptyUser(t *testing.T) {
 	}
 }
 
+func TestDiscoverAllowsSuccessfulPagesLargerThanErrorBodyLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			writeJSON(t, w, []apiRepository{})
+			return
+		}
+
+		repositories := make([]map[string]any, pageSize)
+		for index := range repositories {
+			repositories[index] = map[string]any{
+				"id":          3500 + index,
+				"name":        fmt.Sprintf("repo-%d", index),
+				"full_name":   fmt.Sprintf("octocat/repo-%d", index),
+				"owner":       map[string]string{"login": "octocat"},
+				"clone_url":   fmt.Sprintf("https://github.com/octocat/repo-%d.git", index),
+				"description": strings.Repeat("large-success-response-", 40),
+			}
+		}
+		writeJSON(t, w, repositories)
+	}))
+	defer server.Close()
+
+	client, err := NewClientWithBaseURL(server.URL, "large-response-token", server.Client())
+	if err != nil {
+		t.Fatalf("NewClientWithBaseURL() error = %v", err)
+	}
+	source, err := NewSourceWithClient(config.SourceConfig{
+		Provider: config.ProviderGitHub,
+		Owner:    "octocat",
+	}, config.RepositoryFilter{}, client)
+	if err != nil {
+		t.Fatalf("NewSourceWithClient() error = %v", err)
+	}
+
+	repositories, err := source.Discover(context.Background())
+	if err != nil {
+		t.Fatalf("Discover() error = %v", err)
+	}
+	if len(repositories) != pageSize {
+		t.Fatalf("Discover() returned %d repositories, want %d", len(repositories), pageSize)
+	}
+}
+
 func TestDiscoverClassifiesAuthenticationFailures(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)

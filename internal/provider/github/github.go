@@ -311,18 +311,18 @@ func (c *Client) getJSON(ctx context.Context, operation string, endpoint *url.UR
 	}
 	defer response.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxErrorBodySize))
-	if err != nil {
-		return nil, &APIError{
-			Operation:  operation,
-			StatusCode: response.StatusCode,
-			Message:    "could not read GitHub response body",
-		}
-	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		body, err := io.ReadAll(io.LimitReader(response.Body, maxErrorBodySize))
+		if err != nil {
+			return nil, &APIError{
+				Operation:  operation,
+				StatusCode: response.StatusCode,
+				Message:    "could not read GitHub response body",
+			}
+		}
 		return nil, classifyHTTPError(operation, response.StatusCode, body, c.token)
 	}
-	if err := json.Unmarshal(body, target); err != nil {
+	if err := json.NewDecoder(response.Body).Decode(target); err != nil {
 		return nil, &APIError{
 			Operation:  operation,
 			StatusCode: response.StatusCode,
