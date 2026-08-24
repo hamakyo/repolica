@@ -25,7 +25,26 @@ type Repository struct {
 	WebURL     string     `json:"web_url"`
 }
 
+// TargetRepository is the provider-neutral descriptor returned after a
+// target adapter has ensured a destination repository exists. PushURL is an
+// unauthenticated URL; transport code supplies credentials separately.
+type TargetRepository struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	FullName   string     `json:"full_name"`
+	Namespace  string     `json:"namespace"`
+	Visibility Visibility `json:"visibility"`
+	PushURL    string     `json:"push_url"`
+	WebURL     string     `json:"web_url"`
+}
+
 // Source discovers provider-neutral repository descriptors.
 type Source interface {
 	Discover(context.Context) ([]Repository, error)
+}
+
+// Target ensures a provider-neutral source repository has a corresponding
+// destination repository.
+type Target interface {
+	EnsureRepository(context.Context, Repository) (TargetRepository, error)
 }
