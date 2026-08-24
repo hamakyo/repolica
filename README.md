@@ -133,6 +133,9 @@ credential-free mirror cache.
 Configuration and runtime credential handling are described in
 [`docs/configuration.md`](docs/configuration.md).
 
+The opt-in live v0.1 acceptance test is documented in
+[`docs/e2e.md`](docs/e2e.md).
+
 ## Architecture
 
 The core is intentionally provider-neutral.

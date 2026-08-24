@@ -130,6 +130,8 @@ go run ./cmd/repolica sync --config examples/repolica.yaml
 
 設定と実行時の認証情報の扱いは、[`docs/configuration.md`](docs/configuration.md) にまとめています。
 
+v0.1の実環境受け入れテストについては、[`docs/e2e.md`](docs/e2e.md) を参照してください。
+
 ## アーキテクチャ
 
 RepolicaのCoreは、Gitプロバイダーに依存しない設計を目指します。
