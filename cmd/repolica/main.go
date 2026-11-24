@@ -32,6 +32,13 @@ const (
 )
 
 func main() {
+	if mirror.MaybeRunAskPass(os.Args[1:], os.Stdout) {
+		return
+	}
+	if err := mirror.EnableSelfAskPass(); err != nil {
+		fmt.Fprintf(os.Stderr, "repolica: %v\n", err)
+		os.Exit(exitFailure)
+	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 

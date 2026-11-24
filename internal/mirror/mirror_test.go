@@ -1,6 +1,7 @@
 package mirror
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -333,5 +334,78 @@ func writeTestFile(t *testing.T, path, contents string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatalf("write test file %q: %v", path, err)
+	}
+}
+
+func TestMaybeRunAskPass(t *testing.T) {
+	t.Setenv(askPassModeEnv, "")
+	var out bytes.Buffer
+	if MaybeRunAskPass([]string{"Username for 'https://github.com':"}, &out) {
+		t.Fatal("MaybeRunAskPass() = true when mode env is unset, want false")
+	}
+
+	t.Setenv(askPassModeEnv, "1")
+	t.Setenv(askPassUsernameEnv, "x-access-token")
+	t.Setenv(askPassPasswordEnv, "super-secret")
+
+	out.Reset()
+	if !MaybeRunAskPass([]string{"Username for 'https://github.com':"}, &out) {
+		t.Fatal("MaybeRunAskPass() = false for username prompt, want true")
+	}
+	if got := out.String(); got != "x-access-token\n" {
+		t.Fatalf("username output = %q, want %q", got, "x-access-token\n")
+	}
+
+	out.Reset()
+	if !MaybeRunAskPass([]string{"Password for 'https://x-access-token@github.com':"}, &out) {
+		t.Fatal("MaybeRunAskPass() = false for password prompt, want true")
+	}
+	if got := out.String(); got != "super-secret\n" {
+		t.Fatalf("password output = %q, want %q", got, "super-secret\n")
+	}
+}
+
+func TestRuntimeCredentialsSelfAskPassUsesExecutableWithoutTempFiles(t *testing.T) {
+	selfAskPassMu.Lock()
+	previous := selfAskPassExecutable
+	selfAskPassMu.Unlock()
+	t.Cleanup(func() {
+		selfAskPassMu.Lock()
+		selfAskPassExecutable = previous
+		selfAskPassMu.Unlock()
+	})
+
+	if err := EnableSelfAskPass(); err != nil {
+		t.Fatalf("EnableSelfAskPass() error = %v", err)
+	}
+	wantExecutable, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable() error = %v", err)
+	}
+
+	runtimeCreds, err := NewRuntimeCredentials(Credentials{
+		Username: "oauth2",
+		Password: "target-secret",
+	})
+	if err != nil {
+		t.Fatalf("NewRuntimeCredentials() error = %v", err)
+	}
+	defer runtimeCreds.Close()
+
+	if runtimeCreds.askPass.directory != "" {
+		t.Fatalf("askPass.directory = %q, want empty when self-askpass is enabled", runtimeCreds.askPass.directory)
+	}
+	env := runtimeCreds.Environment()
+	if got := env["GIT_ASKPASS"]; got != wantExecutable {
+		t.Fatalf("GIT_ASKPASS = %q, want %q", got, wantExecutable)
+	}
+	if got := env[askPassModeEnv]; got != "1" {
+		t.Fatalf("%s = %q, want %q", askPassModeEnv, got, "1")
+	}
+	if got := env[askPassUsernameEnv]; got != "oauth2" {
+		t.Fatalf("%s = %q, want %q", askPassUsernameEnv, got, "oauth2")
+	}
+	if got := env[askPassPasswordEnv]; got != "target-secret" {
+		t.Fatalf("%s = %q, want %q", askPassPasswordEnv, got, "target-secret")
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -573,14 +574,65 @@ func gitDirArgs(mirrorPath string, args ...string) []string {
 	return append(command, args...)
 }
 
+const (
+	askPassModeEnv     = "REPOLICA_ASKPASS_MODE"
+	askPassUsernameEnv = "REPOLICA_ASKPASS_USERNAME"
+	askPassPasswordEnv = "REPOLICA_ASKPASS_PASSWORD"
+)
+
+var (
+	selfAskPassMu         sync.RWMutex
+	selfAskPassExecutable string
+)
+
+// EnableSelfAskPass configures Git credential helpers to re-exec the current
+// repolica binary instead of writing temporary scripts under os.TempDir().
+// This allows Repolica to run inside containers with --read-only and noexec
+// /tmp mounts without losing credential isolation.
+func EnableSelfAskPass() error {
+	executable, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("resolve executable for Git askpass: %w", err)
+	}
+	selfAskPassMu.Lock()
+	selfAskPassExecutable = executable
+	selfAskPassMu.Unlock()
+	return nil
+}
+
+// MaybeRunAskPass handles Git GIT_ASKPASS invocations when repolica is
+// re-executed in askpass mode. It returns true when it answered a prompt.
+func MaybeRunAskPass(args []string, stdout io.Writer) bool {
+	if os.Getenv(askPassModeEnv) != "1" {
+		return false
+	}
+	prompt := ""
+	if len(args) > 0 {
+		prompt = args[0]
+	}
+	if strings.Contains(strings.ToLower(prompt), "username") {
+		_, _ = fmt.Fprintln(stdout, os.Getenv(askPassUsernameEnv))
+	} else {
+		_, _ = fmt.Fprintln(stdout, os.Getenv(askPassPasswordEnv))
+	}
+	return true
+}
+
 type askPass struct {
 	directory string
 	path      string
+	selfExec  bool
 }
 
 func newAskPass(credentials Credentials) (*askPass, error) {
 	if credentials.empty() {
 		return &askPass{}, nil
+	}
+	selfAskPassMu.RLock()
+	executable := selfAskPassExecutable
+	selfAskPassMu.RUnlock()
+	if executable != "" {
+		return &askPass{path: executable, selfExec: true}, nil
 	}
 	directory, err := os.MkdirTemp("", "repolica-askpass-")
 	if err != nil {
@@ -612,8 +664,11 @@ func (a *askPass) environment(credentials Credentials) map[string]string {
 		return environment
 	}
 	environment["GIT_ASKPASS"] = a.path
-	environment["REPOLICA_ASKPASS_USERNAME"] = credentials.Username
-	environment["REPOLICA_ASKPASS_PASSWORD"] = credentials.Password
+	if a.selfExec {
+		environment[askPassModeEnv] = "1"
+	}
+	environment[askPassUsernameEnv] = credentials.Username
+	environment[askPassPasswordEnv] = credentials.Password
 	return environment
 }
 
